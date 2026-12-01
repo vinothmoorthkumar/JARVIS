@@ -5,6 +5,7 @@
 Run:  python agent.py                      (test questions below)
       python agent.py "your question"      (one question)
 """
+import re
 import sys
 from datetime import date
 
@@ -91,13 +92,42 @@ def run_tool(call, done):
     return result
 
 
+# ---------- Sources (what the answer was based on) ----------
+CHUNK_LINE = re.compile(r"^\[(.+?) \| (.+?)\]$")              # search_docs:  [private/PAN.pdf | page 1 (OCR)]
+TABLE_LINE = re.compile(r"^(.+?) \| Sheet: (.+?) \| (.+)$")    # Excel tools:  file | Sheet: Log | 4 of 48 rows…
+
+
+def sources_from(tool_name, result):
+    """Read file + location back out of a tool result (errors give no sources)."""
+    if result.startswith("Error:"):
+        return []
+    found = []
+    for line in result.splitlines():
+        if m := CHUNK_LINE.match(line):
+            found.append({"source": m[1], "location": m[2], "tool": tool_name})
+        elif m := TABLE_LINE.match(line):
+            found.append({"source": m[1], "location": f"{m[2]}: {m[3]}", "tool": tool_name})
+    return found
+
+
+def unique(sources):
+    seen, out = set(), []
+    for s in sources:
+        key = (s["source"], s["location"])
+        if key not in seen:
+            seen.add(key)
+            out.append(s)
+    return out
+
+
 # ---------- The loop ----------
 def answer(question, history=None, verbose=True):
-    """Return (reply, steps). steps = [(tool name, args), …] for showing sources."""
+    """Return (reply, sources) — same shape as rag.answer(), so ask.py / bot.py barely change.
+    sources = [{"source": file, "location": page / sheet + filter, "tool": tool name}, …]"""
     tools.refresh_tool_descriptions()                # new / deleted files since the last question
     llm = rag.llm.bind_tools(TOOLS)                  # bind AFTER refreshing: bind_tools copies the descriptions
     messages = [SystemMessage(system_prompt()), *history_messages(history), HumanMessage(question)]
-    steps, done = [], {}
+    sources, done = [], {}
 
     for _ in range(MAX_STEPS):
         reply = llm.invoke(messages)
@@ -108,7 +138,7 @@ def answer(question, history=None, verbose=True):
             print(f"   context: {used} / {CONTEXT_LIMIT} tokens{warn}")
 
         if not reply.tool_calls:                     # no tool requested = this is the final answer
-            return reply.content, steps
+            return reply.content, unique(sources)
 
         if any(call_key(c) in done for c in reply.tool_calls):
             messages.pop()                           # same call again = stuck in a loop → stop now
@@ -118,7 +148,7 @@ def answer(question, history=None, verbose=True):
 
         for call in reply.tool_calls:
             result = run_tool(call, done)
-            steps.append((call["name"], call["args"]))
+            sources += sources_from(call["name"], result)
             if verbose:
                 first = result.splitlines()[0] if result else ""
                 print(f"   🔧 {call['name']}({call['args']})\n      → {first[:150]}")
@@ -126,7 +156,7 @@ def answer(question, history=None, verbose=True):
 
     # Out of steps (or looping): one last call WITHOUT tools, so it has to answer with what it has.
     messages.append(HumanMessage("Answer now using only the tool results above."))
-    return rag.llm.invoke(messages).content, steps
+    return rag.llm.invoke(messages).content, unique(sources)
 
 
 TEST_QUESTIONS = [
@@ -141,5 +171,7 @@ if __name__ == "__main__":
     questions = [" ".join(sys.argv[1:])] if len(sys.argv) > 1 else TEST_QUESTIONS
     for q in questions:
         print(f"\nQ: {q}")
-        reply, steps = answer(q)
+        reply, sources = answer(q)
         print(f"A: {reply}")
+        for s in sources:
+            print(f"   📄 {s['source']} ({s['location']})")
