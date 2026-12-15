@@ -10,6 +10,7 @@ from langchain_ollama import ChatOllama, OllamaEmbeddings
 from langchain_milvus import Milvus
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from langchain_core.output_parsers import StrOutputParser
+from pathlib import Path
 
 load_dotenv()
 
@@ -18,11 +19,14 @@ CHAT_MODEL = os.getenv("CHAT_MODEL", "qwen3:4b-instruct-2507-q4_K_M")
 EMBED_MODEL = os.getenv("EMBED_MODEL", "nomic-embed-text")
 MILVUS_URI = os.getenv("MILVUS_URI", "http://localhost:19530")   # Milvus Standalone (Docker)
 COLLECTION = os.getenv("MILVUS_COLLECTION", "docs")
+OLLAMA_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434") 
 TOP_K = 3
 
 CONNECTION = {"uri": MILVUS_URI}
 INDEX_PARAMS = {"index_type": "FLAT", "metric_type": "COSINE"}   # exact search, fine for small data
 
+DATA_DIR = Path(os.getenv("DATA_DIR", Path(__file__).parent / "data"))   # files the app writes (a volume in Docker)
+MANIFEST = DATA_DIR / "manifest.json"
 
 # ---------- Embeddings ----------
 class NomicEmbeddings(OllamaEmbeddings):
@@ -35,11 +39,11 @@ class NomicEmbeddings(OllamaEmbeddings):
         return super().embed_query(f"search_query: {text}")
 
 
-embeddings = NomicEmbeddings(model=EMBED_MODEL)
+embeddings = NomicEmbeddings(model=EMBED_MODEL, base_url=OLLAMA_URL)
 
 
 # ---------- Chat model + prompt chain ----------
-llm = ChatOllama(model=CHAT_MODEL, temperature=0.2)
+llm = ChatOllama(model=CHAT_MODEL, temperature=0.2, base_url=OLLAMA_URL)
 
 prompt = ChatPromptTemplate.from_messages([
     ("system",

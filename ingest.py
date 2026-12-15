@@ -19,7 +19,7 @@ from pymilvus import MilvusClient
 import argparse
 
 DOCS_DIR = Path(__file__).parent / "docs"
-MANIFEST = Path(__file__).parent / "manifest.json"
+MANIFEST = rag.MANIFEST
 
 splitter = RecursiveCharacterTextSplitter(chunk_size=1000, chunk_overlap=150)
 
@@ -62,6 +62,7 @@ def load_manifest():
         return {}
 
 def save_manifest(manifest):
+    MANIFEST.parent.mkdir(parents=True, exist_ok=True)
     MANIFEST.write_text(json.dumps(manifest, indent=2))
 
 def compare(old, new):
@@ -228,7 +229,6 @@ def main():
     for name in added + changed:
         try:
             docs = load_file(files[name])                # 1. load first (old chunks still safe)
-            print("###########",docs)
             delete_chunks(client, name)                  # 2. remove old chunks (if any)
             if docs:
                 store.add_documents(docs)                # 3. embed + insert new chunks

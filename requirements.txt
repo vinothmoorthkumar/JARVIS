@@ -14,7 +14,3 @@ pypdfium2
 pillow
 rapidocr
 onnxruntime
-hashlib
-json
-pathlib
-argparse

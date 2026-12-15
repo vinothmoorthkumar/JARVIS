@@ -4,3 +4,4 @@ venv
 .DS_Store
 manifest.json
 docs
+data

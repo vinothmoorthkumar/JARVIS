@@ -1,0 +1,17 @@
+# Files that must never be copied into the image.
+# (Comments must be on their own line: .dockerignore has no end-of-line comments.)
+
+# secrets: passed at run time instead
+.env
+# your private documents: mounted at run time
+docs/
+# manifest.json lives here: mounted at run time
+data/
+manifest.json
+
+venv/
+__pycache__/
+*.pyc
+.git/
+.DS_Store
+embed_cache/

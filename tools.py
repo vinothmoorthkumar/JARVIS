@@ -9,8 +9,7 @@ from langchain_core.tools import tool
 
 import rag
 
-MANIFEST = Path(__file__).parent / "manifest.json"
-
+MANIFEST = rag.MANIFEST
 
 def known_files():
     """File names currently synced into Milvus (read from ingest's manifest.json)."""
