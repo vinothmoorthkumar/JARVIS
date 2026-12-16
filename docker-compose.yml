@@ -1,0 +1,81 @@
+# Private AI assistant: Milvus + Telegram bot (+ Attu, ingest, ask on demand).
+# Ollama runs natively on the Mac (M1 GPU) and is reached through host.docker.internal.
+#
+#   docker compose up -d                       start Milvus + bot
+#   docker compose run --rm ingest             sync docs/ into Milvus (after adding/changing files)
+#   docker compose run --rm ask                ask questions in the Terminal
+#   docker compose --profile tools up -d attu  Attu UI on http://localhost:8080
+#   docker compose logs -f bot                 watch the bot
+#   docker compose down                        stop everything (data stays)
+
+name: rag-assistant
+
+# Settings shared by bot, ingest and ask (a YAML "anchor": written once, reused below)
+x-app: &app
+  build: .
+  image: rag-assistant
+  env_file: .env
+  environment:                                   # these win over the same names in .env
+    OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+    MILVUS_URI: http://milvus:19530              # service name = hostname inside the compose network
+  volumes:
+    - ./docs:/app/docs:ro                        # your files, read-only
+    - ./data:/app/data                           # manifest.json
+  extra_hosts:
+    - "host.docker.internal:host-gateway"        # makes host.docker.internal work on Linux too
+  depends_on:
+    milvus:
+      condition: service_healthy                 # wait until Milvus answers, not just "started"
+
+services:
+  milvus:
+    image: milvusdb/milvus:${MILVUS_VERSION:?Set MILVUS_VERSION in .env to the tag your data was created with}
+    command: ["milvus", "run", "standalone"]
+    security_opt:
+      - seccomp:unconfined
+    environment:                                 # same settings standalone_embed.sh used
+      ETCD_USE_EMBED: "true"
+      ETCD_DATA_DIR: /var/lib/milvus/etcd
+      ETCD_CONFIG_PATH: /milvus/configs/embedEtcd.yaml
+      COMMON_STORAGETYPE: local
+      DEPLOY_MODE: STANDALONE
+    volumes:
+      - ./volumes/milvus:/var/lib/milvus         # all Milvus data (vectors, etcd)
+      - ./milvus/embedEtcd.yaml:/milvus/configs/embedEtcd.yaml:ro
+      - ./milvus/user.yaml:/milvus/configs/user.yaml:ro
+    ports:
+      - "127.0.0.1:19530:19530"                  # only this Mac can connect (python ask.py natively still works)
+      - "127.0.0.1:9091:9091"                    # health check + built-in WebUI
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9091/healthz"]
+      interval: 30s
+      start_period: 90s
+      timeout: 20s
+      retries: 3
+
+  bot:
+    <<: *app
+    command: ["python", "-m", "interface.bot"]   # interface/bot.py
+
+  ingest:                                        # a job: runs once and exits
+    <<: *app
+    command: ["python", "ingest.py"]
+    profiles: ["jobs"]                           # not started by "up"; only by "run --rm ingest"
+
+  ask:                                           # Terminal Q&A inside Docker
+    <<: *app
+    command: ["python", "-m", "interface.ask"]   # interface/ask.py
+    profiles: ["jobs"]
+    stdin_open: true
+    tty: true
+
+  attu:                                          # Milvus web UI, only when you need it
+    image: zilliz/attu:latest
+    profiles: ["tools"]
+    environment:
+      MILVUS_URL: milvus:19530
+    ports:
+      - "127.0.0.1:8080:3000"
+    depends_on:
+      milvus:
+        condition: service_healthy

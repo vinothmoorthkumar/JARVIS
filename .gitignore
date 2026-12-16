@@ -5,3 +5,5 @@ venv
 manifest.json
 docs
 data
+volumes/
+milvus/

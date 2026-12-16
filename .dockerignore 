@@ -8,10 +8,19 @@ docs/
 # manifest.json lives here: mounted at run time
 data/
 manifest.json
+# Milvus data and config: belong to the milvus container, not the app
+volumes/
+milvus/
+
+# Docker files themselves: not needed inside the image
+Dockerfile
+docker-compose.yml
+.dockerignore
 
 venv/
 __pycache__/
 *.pyc
 .git/
+.gitignore
 .DS_Store
 embed_cache/

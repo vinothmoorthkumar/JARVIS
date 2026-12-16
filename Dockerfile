@@ -1,4 +1,4 @@
-# App image: bot.py (default command), ingest.py, ask.py, agent.py
+# App image: interface/bot.py (default command), interface/ask.py, ingest.py, agent.py, …
 # Build: docker build -t rag-assistant .
 FROM python:3.13-slim
 
@@ -21,10 +21,12 @@ from rapidocr import RapidOCR; RapidOCR(params={'Global.log_level': 'warning'});
 # 3. Run as a normal user, not root
 RUN useradd --create-home --uid 1000 app
 
-# 4. App code last: it changes most often, so only this layer is rebuilt after a code edit
-COPY --chown=app:app *.py ./
-COPY --chown=app:app interface/ ./interface/
+# 4. App code last: it changes most often, so only this layer is rebuilt after a code edit.
+#    Copies the whole project (root *.py + interface/ + any new folder); .dockerignore keeps out
+#    secrets, documents, data and Milvus files.
+COPY --chown=app:app . .
 USER app
 
-# docs/ and data/ are mounted at run time; .env is passed at run time (never baked into the image)
-CMD ["python", "interface/bot.py"]
+# docs/ and data/ are mounted at run time; .env is passed at run time (never baked into the image).
+# "-m interface.bot" runs interface/bot.py with /app on the import path, so "import agent" works.
+CMD ["python", "-m", "interface.bot"]
